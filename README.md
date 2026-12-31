@@ -4,7 +4,7 @@ A Tampermonkey userscript that adds practical controls to Roll20's Mod Script Ou
 
 ## Current release
 
-**v0.1.1 Alpha 1** — initial public preview.
+**v0.1.2 Alpha** — console controls with additional regression safeguards.
 
 ### Features
 
@@ -39,3 +39,8 @@ This is a debugging convenience, not a deployment tool. It does not automaticall
 The v0.1.1 console functionality is maintained separately from planned GitHub-to-Roll20 source transfer work. Experimental transfer functionality is not part of this alpha.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
+
+
+## Development checks
+
+Run `npm install`, `npm run check`, and `npm test` with Node.js 22 or newer. GitHub Actions runs syntax validation and the regression suite on pushes and pull requests. Large console output (5 MiB or more) requires explicit confirmation before copying; content is never truncated. The console observer is scoped to the console panel's immediate parent and is disconnected on page hide.
