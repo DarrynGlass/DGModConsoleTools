@@ -19,6 +19,7 @@ function harness({ initial = 'first log', clipboardReject = false, confirm = tru
     setValue: next => { value = next; }
   };
   window.ace = { edit: () => editor };
+  window.unsafeWindow = window;
   Object.defineProperty(window.navigator, 'clipboard', {
     configurable: true,
     value: { writeText: async text => {
@@ -95,6 +96,7 @@ test('output changed during async copy is preserved', async () => {
   let value = 'before';
   const editor = { getValue: () => value, setValue: next => { value = next; } };
   w.ace = { edit: () => editor };
+  w.unsafeWindow = w;
   Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: {
     writeText: async () => { value = 'new log arrived'; }
   }});
