@@ -8,7 +8,7 @@ This branch adds manual GitHub Raw transfer to the v0.1.2 console tools. For loc
 
 ### Transfer a Mod
 
-1. Open the file itself at `https://raw.githubusercontent.com/owner/repo/ref/path/Mod.js`. Click **Send Code to Roll20**. This downloads the current file again, so a moving branch may differ from the open page. Prefer a commit URL for a fixed revision.
+1. Open the normal GitHub file page at `https://github.com/owner/repo/blob/ref/path/Mod.js`. Click **Send Code to Roll20** beside **Raw**. Stay on the file page and check the confirmation below the button. This downloads the current file again, so a moving branch may differ from the open page. Prefer a commit URL for a fixed revision.
 2. Check the active filename, byte count, timestamp, sanitized URL and transfer ID. One shared record is retained across tabs, including after insertion. The last completed write wins. After 24 hours you must stage again. Expiry blocks use but does not erase the stored code.
 3. Open `https://app.roll20.net/campaigns/scripts/*`, select the intended Mod and click **Paste Staged Code**. Review the names and source details. For nonblank editors the names must match after trimming, removing one final `.js` case-insensitively, trimming again and ignoring case. A whitespace-only editor permits a different name with explicit confirmation.
 4. Confirm **full replacement**, then inspect the result. Save separately if desired. Only transfer code you trust. The userscript never runs staged code, saves, publishes, toggles scripts or restarts the sandbox.
@@ -18,7 +18,7 @@ At 5 MiB or more, both actions require an extra confirmation. Large files can sl
 ### Permissions and limitations
 
 - Tampermonkey grants `GM_setValue` and `GM_getValue` store and recheck the source. `GM_addValueChangeListener` refreshes other tabs where available. The script uses `unsafeWindow` for Roll20's existing Ace instances. No GitHub API access or server setup is needed.
-- Only direct HTTPS Raw JavaScript files are supported. Redirects are blocked. Query credentials are used only for the explicit request and omitted from stored and displayed URLs along with fragments. GitHub sign-in may not grant private Raw access. If access fails, open a valid authorized Raw link and retry.
+- The GitHub match covers repository paths so the button can follow navigation. It appears only on JavaScript file pages with a matching Raw link. `GM_xmlhttpRequest` and `@connect` for github.com and raw.githubusercontent.com allow an explicit download. Direct Raw requests are anonymous and reject redirects. The GitHub Raw route can use your GitHub session and follow redirects. The final URL must match the selected repository, revision and file on raw.githubusercontent.com. Query credentials are used only for the explicit request and omitted from stored and displayed URLs along with fragments. GitHub sign-in may not grant private Raw access. If access fails, check your GitHub and extension permissions and refresh the file page.
 - Use nonempty UTF-8 without a BOM. Mixed line endings and bare CR are blocked. LF, CRLF, whitespace and trailing newlines must survive an isolated round trip through Roll20's Ace Document in the selected newline mode.
 - Missing, ambiguous, read-only or changed editors block transfer. The script rechecks storage, selection, Ace bindings and contents after confirmation. If a write or readback fails, it attempts recovery only on the same target with the exact proposed text still present. Recovery is not guaranteed. Inspect the editor manually before saving.
 

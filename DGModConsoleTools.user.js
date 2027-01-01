@@ -5,10 +5,13 @@
 // @description  Roll20 console controls and confirmed GitHub Raw source transfer.
 // @author       Darryn Glass / OpenAI GPT-6.2
 // @match        https://app.roll20.net/campaigns/scripts/*
-// @match        https://raw.githubusercontent.com/*
+// @match        https://github.com/*/*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_addValueChangeListener
+// @grant        GM_xmlhttpRequest
+// @connect      github.com
+// @connect      raw.githubusercontent.com
 // @grant        unsafeWindow
 // @run-at       document-idle
 // @noframes
@@ -187,7 +190,7 @@
     /**
      * Create a toolbar button.
      */
-    function createButton(label, action, tooltip) {
+    function toolbarButton(label, tooltip) {
         const button = document.createElement('button');
 
         button.type = 'button';
@@ -205,6 +208,11 @@
             fontWeight: '600'
         });
 
+        return button;
+    }
+
+    function createButton(label, action, tooltip) {
+        const button = toolbarButton(label, tooltip);
         button.addEventListener('click', () => {
             execute(action);
         });
@@ -340,7 +348,7 @@
     const KEY = 'dgmodconsoletools.stagedSource.v1';
     const RAW = 'https://raw.githubusercontent.com';
     const DAY = 86400000;
-    const rawPage = location.origin === RAW;
+    const githubPage = location.origin === 'https://github.com';
 
     class TransferError extends Error {}
     function requireTransfer(condition, message) {
@@ -369,7 +377,8 @@
         let record;
         try { record = GM_getValue(KEY); }
         catch { throw new TransferError('Cannot read Tampermonkey storage. Check permissions.'); }
-        requireTransfer(record != null, 'Stage a GitHub Raw file first.');
+        requireTransfer(record != null, githubPage ? 'No file staged yet.' :
+            'On GitHub, open your .js file, click Send Code to Roll20 beside Raw. Return here to paste it.');
         const invalid = 'Invalid staged data. Stage the file again.';
         requireTransfer(record.schemaVersion === 1 && typeof record.sourceUrl === 'string' &&
             typeof record.transferId === 'string' &&
@@ -402,18 +411,61 @@
         }
     }
 
-    async function stage() {
-        const info = provenance(location.href);
-        let bytes;
-        try {
-            const response = await fetch(info.sourceUrl + location.search, {
-                redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store'
-            });
-            requireTransfer(response.ok && provenance(response.url).sourceUrl === info.sourceUrl, 'Unexpected response.');
-            bytes = await response.arrayBuffer();
-        } catch {
-            throw new TransferError('Raw download failed. Check file access and redirects. Private links may expire.');
+    // GitHub may spell a branch as either "main" or "refs/heads/main".
+    function matchesFile(url, owner, repo, file) {
+        const parts = url.pathname.split('/');
+        if (url.username || url.password || parts[1] !== owner || parts[2] !== repo) return false;
+        if (url.origin === location.origin && parts[3] === 'raw') parts.splice(3, 1);
+        else if (url.origin !== RAW) return false;
+        const path = parts.slice(3).join('/');
+        return [file, 'refs/heads/' + file, 'refs/tags/' + file].includes(path);
+    }
+
+    function githubFile() {
+        const match = location.pathname.match(/^\/([^/]+)\/([^/]+)\/blob\/(.+\/.+\.js)$/i);
+        if (!match) return null;
+        const [, owner, repo, file] = match;
+        const matches = url => matchesFile(url, owner, repo, file);
+        const links = document.querySelectorAll(
+            'a#raw-url[href], a[data-testid="raw-button"][href], a[href*="/raw/"], a[href^="https://raw.githubusercontent.com/"]'
+        );
+        for (const link of links) {
+            if (link.id !== 'raw-url' && link.dataset.testid !== 'raw-button' &&
+                link.textContent.trim() !== 'Raw' && link.getAttribute('aria-label') !== 'Raw') continue;
+            try {
+                const url = new URL(link.href);
+                if (!matches(url)) continue;
+                provenance(RAW + '/' + owner + '/' + repo + '/' + file);
+                url.hash = '';
+                return { link, url, matches };
+            } catch { /* Ignore unrelated links and malformed filenames. */ }
         }
+        return null;
+    }
+
+    async function stage() {
+        const file = githubFile();
+        requireTransfer(file, 'Open a GitHub JavaScript file with a matching Raw link.');
+        let bytes, info;
+        try {
+            const direct = file.url.origin === RAW;
+            const result = await new Promise((resolve, reject) => {
+                GM_xmlhttpRequest({
+                    method: 'GET', url: file.url.href, responseType: 'arraybuffer',
+                    anonymous: direct, redirect: direct ? 'error' : 'follow',
+                    onload: resolve, onerror: reject, onabort: reject, ontimeout: reject
+                });
+            });
+            const final = new URL(result.finalUrl);
+            requireTransfer(result.status >= 200 && result.status < 300 && file.matches(final) &&
+                (!direct || final.pathname === file.url.pathname), 'Unexpected response.');
+            info = provenance(final.href);
+            bytes = result.response;
+            requireTransfer(bytes && typeof bytes.byteLength === 'number', 'Missing response.');
+        } catch {
+            throw new TransferError('Raw download failed. Check GitHub access and Tampermonkey permissions, then reload the file.');
+        }
+        requireTransfer(githubFile()?.url.href === file.url.href, 'GitHub file changed. Review and retry.');
         requireTransfer(bytes.byteLength, 'Empty source cannot be staged.');
         checkSize(bytes.byteLength, 'Stage');
         let source;
@@ -427,40 +479,76 @@
         return 'Source staged.';
     }
 
-    function destination() {
-        const panes = document.querySelectorAll('.script.tab-pane.active');
+    function visibleEditor(node) {
+        if (node.checkVisibility) return node.checkVisibility({ visibilityProperty: true });
+        for (let el = node; el; el = el.parentElement) {
+            const style = getComputedStyle(el);
+            if (el.hidden || style.display === 'none' || style.visibility === 'hidden') return false;
+        }
+        return true;
+    }
+
+    function newScriptField(pane, scriptName) {
+        const linked = pane.id && [...document.querySelectorAll('a[href^="#"], [aria-controls], [data-target]')]
+            .some(tab => (tab.hash === '#' + pane.id || tab.getAttribute('aria-controls') === pane.id ||
+                tab.getAttribute('data-target') === '#' + pane.id) &&
+                tab.textContent.trim() === 'New Mod Script');
+        const isNew = linked || /^new[-_]?(mod[-_]?)?script$/i.test(pane.id);
+        if (!isNew && scriptName?.trim()) return null;
+        const fields = [...pane.querySelectorAll('input')].filter(input =>
+            input.type === 'text' && input.closest('.tab-pane') === pane &&
+            !input.closest('.ace_editor') && visibleEditor(input));
+        const field = fields[0];
+        requireTransfer(fields.length === 1 && !field.readOnly && !field.disabled &&
+            (isNew || field.defaultValue === 'untitled.js' || field.value === 'untitled.js'),
+            'Select a new Mod with one editable Name field.');
+        return field;
+    }
+
+    function editorBinding() {
+        const panes = [...document.querySelectorAll('.tab-pane.active')].filter(pane =>
+            pane.matches('.script') || [...pane.querySelectorAll('.editor, .ace_editor')].some(node =>
+                node.closest('.tab-pane') === pane && !node.closest('#apiconsole, #consolepanel')));
         const pane = panes[0];
-        const name = pane?.getAttribute('data-scriptname');
-        requireTransfer(panes.length === 1 && name && normalize(name), 'Select one named Mod script.');
+        requireTransfer(panes.length === 1, 'Select one Mod script.');
+        const scriptName = pane.getAttribute('data-scriptname');
+        const field = newScriptField(pane, scriptName);
+        const name = field ? field.value : scriptName;
+        requireTransfer(field || (pane.matches('.script') && name && normalize(name)), 'Select one named Mod script.');
         const candidates = [...pane.querySelectorAll('.editor, .ace_editor')].filter(node =>
-            node.closest('.script.tab-pane') === pane && !node.closest('#apiconsole, #consolepanel') &&
+            node.closest('.tab-pane') === pane && !node.closest('#apiconsole, #consolepanel') &&
             (node.matches('.ace_editor') || node.env?.editor));
         const node = candidates[0];
         const editor = node?.env?.editor;
         const session = editor?.getSession?.();
         const doc = session?.getDocument?.();
-        requireTransfer(candidates.length === 1 && editor?.container === node && node &&
+        requireTransfer(candidates.length === 1 && editor?.container === node && visibleEditor(node) &&
             editor.getReadOnly?.() === false && typeof editor.getValue === 'function' &&
             typeof editor.setValue === 'function' && doc, 'Select one existing writable Ace source editor.');
         const consoleEditor = document.getElementById(CONSOLE_ID)?.env?.editor;
         const consoleSession = consoleEditor?.getSession?.();
         requireTransfer(editor !== consoleEditor && session !== consoleSession &&
             doc !== consoleSession?.getDocument?.(), 'Source editor shares the console. Transfer blocked.');
-        const value = editor.getValue();
+        return { pane, scriptName, field, name, node, editor, session, doc };
+    }
+
+    function destination() {
+        const binding = editorBinding();
+        const value = binding.editor.getValue();
         requireTransfer(typeof value === 'string', 'Cannot read editor text.');
-        return { pane, name, node, editor, session, doc, value };
+        return { ...binding, value };
     }
 
     function sameTarget(target) {
         const current = destination();
-        requireTransfer(['pane', 'name', 'node', 'editor', 'session', 'doc']
+        requireTransfer(['pane', 'scriptName', 'field', 'name', 'node', 'editor', 'session', 'doc']
             .every(key => current[key] === target[key]), 'Destination changed. Review and retry.');
         return current;
     }
 
     function checkIdentity(target, record) {
         const blank = !target.value.trim();
-        requireTransfer(blank || normalize(target.name) === normalize(record.filename),
+        requireTransfer(blank || (normalize(target.name) && normalize(target.name) === normalize(record.filename)),
             record.filename + ' does not match ' + target.name + '. Select the matching Mod.');
         return blank;
     }
@@ -500,64 +588,157 @@
         const record = readStage();
         const target = destination();
         const blank = checkIdentity(target, record);
+        const rename = blank && target.field && target.name !== record.filename;
+        if (rename) requireTransfer(target.field.maxLength < 0 || record.filename.length <= target.field.maxLength,
+            'The staged filename is too long for the Mod Name field.');
         checkSize(record.sourceBytes, 'Insert');
         preflight(target, record.source);
         requireTransfer(window.confirm('Replace the entire editor contents? Save separately if desired.\n' +
-            'Destination Mod: ' + target.name + (blank ? ' (editor is blank)' : '') +
+            'Destination Mod: ' + (target.name || '(unnamed)') + (blank ? ' (editor is blank)' : '') +
+            (rename ? '\nSet Name to: ' + record.filename : '') +
             '\nSource: ' + describe(record)), 'Cancelled.');
         verifyStage(record);
         const current = sameTarget(target);
         requireTransfer(current.value === target.value, 'Editor contents changed. Review and retry.');
         checkIdentity(current, record);
         preflight(current, record.source);
-        return replace(current, record.source);
+        const result = replace(current, record.source);
+        if (rename) {
+            current.field.value = record.filename;
+            current.field.dispatchEvent(new Event('input', { bubbles: true }));
+            requireTransfer(current.field.isConnected && current.field.value === record.filename,
+                'Code pasted. Check the Mod name manually before saving.');
+        }
+        return result;
     }
 
     function installTransfer() {
-        const box = document.createElement('div');
+        const box = document.createElement('section');
         box.id = 'dgmod-transfer';
         box.style.cssText = 'background:#fff;color:#222;padding:6px;overflow-wrap:anywhere;font:13px/1.4 sans-serif';
-        if (rawPage) box.style.cssText += ';position:fixed;right:8px;top:8px;max-width:40vw;z-index:9999';
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = rawPage ? 'Send Code to Roll20' : 'Paste Staged Code';
-        const status = document.createElement('div');
+        if (githubPage) box.style.cssText += ';position:relative;display:inline-flex;background:transparent;align-items:center;padding:0 4px';
+        else box.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0;position:relative;width:100%;box-sizing:border-box;height:auto;min-height:0;flex:0 0 auto;overflow-wrap:anywhere';
+        const button = githubPage
+            ? toolbarButton('Send Code to Roll20', 'Stage this file for Roll20')
+            : toolbarButton('Paste Staged Code', 'Review staged code before replacing the selected Mod');
+        const status = document.createElement('span');
         status.setAttribute('role', 'status');
-        const metadata = document.createElement('div');
+        const metadata = document.createElement('span');
+        let toggle, extra;
+        if (githubPage) {
+            const details = document.createElement('div');
+            details.style.cssText = 'position:absolute;right:0;top:100%;z-index:100;width:min(350px,75vw);background:white;color:#222;padding:10px;box-shadow:0 2px 8px #0003';
+            details.hidden = true;
+            details.append(status, metadata);
+            status.style.display = metadata.style.display = 'block';
+            box.append(button, details);
+            button.addEventListener('click', () => { details.hidden = false; });
+            document.addEventListener('click', event => {
+                if (!box.contains(event.target)) details.hidden = true;
+            });
+            button.addEventListener('keydown', event => {
+                if (event.key === 'Escape') details.hidden = true;
+            });
+        } else {
+            toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.textContent = 'Details';
+            toggle.style.cssText = 'background:transparent;border:0;padding:0;color:#b00060;text-decoration:underline;cursor:pointer;font:inherit';
+            extra = document.createElement('div');
+            extra.id = 'dgmod-source-details';
+            extra.style.cssText = 'flex-basis:100%;white-space:pre-wrap;font-size:13px;line-height:1.5';
+            extra.hidden = true;
+            toggle.setAttribute('aria-controls', extra.id);
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.onclick = () => {
+                extra.hidden = !extra.hidden;
+                toggle.setAttribute('aria-expanded', String(!extra.hidden));
+            };
+            box.append(button, status, metadata, toggle, extra);
+        }
         metadata.style.whiteSpace = 'pre-wrap';
-        box.append(button, status, metadata);
         const message = error => error instanceof TransferError ? error.message :
             'Transfer unavailable. Check Ace, browser resources and Tampermonkey access.';
         function refresh() {
-            try { metadata.textContent = 'Active source: ' + describe(readStage()); }
-            catch (error) { metadata.textContent = message(error); }
+            if (githubPage && !status.textContent) return;
+            try {
+                const record = readStage();
+                if (githubPage) {
+                    metadata.textContent = 'Active source: ' + describe(record);
+                    return;
+                }
+                metadata.textContent = 'Active source: ' + record.filename + ' · ' +
+                    record.sourceBytes.toLocaleString() + ' bytes';
+                extra.textContent = 'Staged: ' + new Date(record.stagedAt).toISOString() +
+                    '\nSource: ' + record.sourceUrl + '\nTransfer ID: ' + record.transferId;
+                toggle.hidden = false;
+            } catch (error) {
+                metadata.textContent = message(error);
+                if (toggle) {
+                    toggle.hidden = extra.hidden = true;
+                    toggle.setAttribute('aria-expanded', 'false');
+                    extra.textContent = '';
+                }
+            }
         }
         button.onclick = async () => {
             if (button.disabled) return;
             button.disabled = true;
             status.textContent = 'Checking source…';
-            try { status.textContent = rawPage ? await stage() : paste(); }
+            try { status.textContent = githubPage ? await stage() : paste(); }
             catch (error) { status.textContent = message(error); }
             finally { refresh(); button.disabled = false; }
         };
-        if (rawPage) document.body.append(box);
-        else {
+        if (githubPage) {
+            let mountedPath;
+            function mountGitHub() {
+                if (mountedPath !== location.pathname) {
+                    mountedPath = location.pathname;
+                    status.textContent = metadata.textContent = '';
+                    metadata.parentElement.hidden = true;
+                }
+                const file = githubFile();
+                if (!file) box.remove();
+                else if (file.link.previousElementSibling !== box) file.link.before(box);
+            }
+            mountGitHub();
+            const observer = new MutationObserver(mountGitHub);
+            observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+            document.addEventListener('turbo:load', mountGitHub);
+            window.addEventListener('popstate', mountGitHub);
+        } else {
+            let mountedPane;
             function mount() {
-                const pane = document.querySelector('.script.tab-pane.active');
-                if (pane && pane.previousElementSibling !== box) pane.before(box);
-                if (!pane && status.textContent && !box.isConnected) document.body.prepend(box);
-                button.disabled = !pane;
+                let pane;
+                try { pane = editorBinding().pane; }
+                catch { /* Library, documentation, or editor still loading. */ }
+                if (mountedPane !== pane) {
+                    if (status.textContent.startsWith('Transfer failed.') && !mountedPane?.matches('.active')) {
+                        window.alert(status.textContent);
+                    }
+                    status.textContent = '';
+                    mountedPane = pane;
+                }
+                if (!pane) {
+                    box.remove();
+                    return;
+                }
+                // Reserve a normal row outside the fixed-height tabs and positioned Name field.
+                const anchor = pane.closest('.tab-content') || pane;
+                if (anchor.previousElementSibling !== box) anchor.before(box);
             }
             mount();
-            // Ignore Ace rendering churn. Only pane changes can move this control.
-            const containsPane = node => node.nodeType === 1 &&
-                (node.matches('.script.tab-pane') || node.querySelector('.script.tab-pane'));
+            // Watch tab switches and delayed editor creation without tracking Ace's line rendering.
+            const selector = '.tab-pane, .editor, .ace_editor, input';
+            const relevant = node => node.nodeType === 1 &&
+                (node.matches(selector) || node.querySelector(selector));
             const observer = new MutationObserver(records => {
                 if (records.some(record => record.type === 'attributes'
-                    ? record.target.matches('.script.tab-pane')
-                    : [...record.addedNodes, ...record.removedNodes].some(containsPane))) mount();
+                    ? record.target === mountedPane || (!record.target.parentElement?.closest('.ace_editor') && relevant(record.target))
+                    : [...record.addedNodes, ...record.removedNodes].some(relevant))) mount();
             });
-            observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+            observer.observe(document.body, { subtree: true, childList: true, attributes: true,
+                attributeFilter: ['class', 'style', 'hidden', 'data-scriptname'] });
             window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
         }
         refresh();
@@ -566,8 +747,7 @@
         }
     }
 
-    if (rawPage) {
-        try { provenance(location.href); } catch { return; }
+    if (githubPage) {
         installTransfer();
         return;
     }

@@ -12,6 +12,8 @@ function fixture(t) {
   const listeners = [];
   const store = { source: '☃();  \n', writes: 0 };
   function tab(url = roll, name = 'mod', initial = 'previous') {
+    const link = url;
+    if (url.startsWith(raw)) url = 'https://github.com/user/repo/blob/main/' + url.slice(raw.length).split(/[?#]/)[0];
     const { window: w } = new JSDOM('<body>', { url, runScripts: 'outside-only' });
     t.after(() => { w.dispatchEvent(new w.Event('pagehide')); w.close(); });
     const d = w.document;
@@ -35,9 +37,10 @@ function fixture(t) {
       d.querySelector('#apiconsole').env = { editor: { setValue: () => store.consoleTouched = true } };
     }
     Object.assign(w, {
-      unsafeWindow: w, TextEncoder, TextDecoder,
+      unsafeWindow: w, TextEncoder, TextDecoder, alert(msg) { h.warning = msg; },
       ace: { require: ace.require, edit() { store.consoleTouched = true; } },
       confirm(msg) { h.prompts.push(msg); return h.approve?.() ?? true; },
+
       GM_getValue() {
         if (store.readError) throw Error();
         return structuredClone(store.record);
@@ -49,15 +52,22 @@ function fixture(t) {
         listeners.forEach(fn => fn(key));
       },
       GM_addValueChangeListener(key, fn) { listeners.push(k => { if (key === k) fn(); }); },
-      async fetch(address, options) {
+      GM_xmlhttpRequest(options) {
+        const address = options.url;
         store.request = { address, options };
-        if (store.network) throw Error(address);
-        return { ok: !store.denied, url: store.final || address,
-          arrayBuffer: async () => store.bytes || new TextEncoder().encode(store.source).buffer };
+        if (store.network) return options.onerror(Error(address));
+        options.onload({ status: store.denied ? 403 : 200, finalUrl: store.final || address,
+          response: store.bytes || new TextEncoder().encode(store.source).buffer });
       }
     });
     w.Date.now = () => now;
     w.console.log = () => {};
+    if (url.startsWith('https://github.com/')) {
+      h.rawLink = d.createElement('a');
+      h.rawLink.href = link;
+      h.rawLink.textContent = 'Raw';
+      d.body.append(h.rawLink);
+    }
     w.eval(script);
     h.button = d.querySelector('#dgmod-transfer button');
     h.status = () => d.querySelector('#dgmod-transfer [role=status]').textContent;
@@ -245,7 +255,7 @@ test('Ace exceptions and readback failures only restore known text on the same t
     await h.click();
     const safe = ['complete','readback'].includes(kind);
     assert.deepEqual(h.writes, safe ? [store.source, 'previous'] : [store.source]);
-    assert.match(h.status(), safe ? /restored/ : /manually/);
+    assert.match(h.warning || h.status(), safe ? /restored/ : /manually/);
     assert.equal(store.record.source, store.source);
   }
 });
@@ -281,7 +291,7 @@ test('no script execution, form submission, textarea edits or console writes', a
   let submits = 0;
   form.onsubmit = event => { event.preventDefault(); submits++; };
   d.body.append(form);
-  form.append(h.button.parentNode, h.pane);
+  form.append(h.pane);
   await h.click();
   assert.equal(h.editor.getValue(), store.source);
   assert.equal(submits, 0);
@@ -289,4 +299,181 @@ test('no script execution, form submission, textarea edits or console writes', a
   assert.equal(d.querySelector('img'), null);
   assert.equal(h.w.executed, undefined);
   assert.ok(!store.consoleTouched);
+});
+
+test('transfer toolbar matches console buttons and stays outside editor tabs', async t => {
+  const h = fixture(t).tab();
+  const d = h.w.document;
+  const tabs = d.createElement('div');
+  tabs.className = 'tab-content';
+  const style = d.createElement('style');
+  style.textContent = '.tab-content > * { min-height: 630px; }';
+  d.head.append(style);
+  d.body.append(tabs);
+  const other = d.createElement('div');
+  other.className = 'script tab-pane';
+  other.dataset.scriptname = 'Wiki';
+  tabs.append(h.pane, other);
+  await tick();
+  const box = h.button.parentElement;
+  assert.equal(tabs.previousElementSibling, box);
+  const copy = d.querySelector('#dgmodconsoletools-toolbar button');
+  assert.equal(h.button.style.cssText, copy.style.cssText);
+  assert.equal(h.button.type, 'button');
+  assert.equal(parseFloat(h.w.getComputedStyle(box).minHeight), 0);
+  h.pane.classList.remove('active');
+  other.classList.add('active');
+  await tick();
+  assert.equal(box.isConnected, false);
+  other.classList.remove('active');
+  h.pane.classList.add('active');
+  h.node.hidden = true;
+  await tick();
+  assert.equal(box.isConnected, false);
+  h.node.hidden = false;
+  await tick();
+  assert.match(box.textContent, /click Send Code to Roll20 beside Raw/);
+  h.node.style.display = 'none';
+  await tick();
+  assert.equal(box.isConnected, false);
+  h.node.style.display = '';
+  await tick();
+  assert.equal(tabs.previousElementSibling, box);
+  assert.equal(tabs.children.length, 2);
+  assert.equal(d.querySelectorAll('#dgmod-transfer').length, 1);
+});
+
+test('library stays clear until a writable source editor loads', async t => {
+  const h = fixture(t).tab();
+  const box = h.button.parentElement;
+  h.node.remove();
+  h.pane.textContent = 'Mod Script Library';
+  await tick();
+  assert.equal(box.isConnected, false);
+  h.editor.getReadOnly = () => true;
+  h.pane.append(h.node);
+  await tick();
+  assert.equal(box.isConnected, false);
+  h.editor.getReadOnly = () => false;
+  h.node.classList.add('ready');
+  await tick();
+  assert.ok(box.isConnected);
+});
+
+test('GitHub private Raw route, branch paths, token redaction and file navigation', async t => {
+  const { tab, store } = fixture(t);
+  const h = tab(raw + 'feature/test/One.js');
+  h.w.history.replaceState({}, '', '/user/repo/blob/feature/test/One.js');
+  const path = '/user/repo/raw/refs/heads/feature/test/One.js';
+  h.rawLink.href = path;
+  store.final = 'https://raw.githubusercontent.com/user/repo/refs/heads/feature/test/One.js?token=secret';
+  await tick();
+  assert.equal(h.rawLink.previousElementSibling, h.button.parentElement);
+  assert.equal(h.button.textContent, 'Send Code to Roll20');
+  assert.equal(store.writes, 0);
+  await h.click();
+  assert.equal(store.request.address, 'https://github.com' + path);
+  assert.equal(store.request.options.anonymous, false);
+  assert.equal(store.record.filename, 'One.js');
+  assert.ok(!JSON.stringify(store.record).includes('secret'));
+  assert.ok(!h.w.document.body.textContent.includes('secret'));
+  h.w.history.pushState({}, '', '/user/repo/blob/main/Two.js');
+  h.rawLink.href = raw + 'Two.js';
+  await tick();
+  assert.ok(h.button.isConnected);
+  await h.click();
+  assert.equal(store.writes, 1);
+  store.final = undefined;
+  await h.click();
+  assert.equal(store.record.filename, 'Two.js');
+  assert.equal(store.request.options.anonymous, true);
+  for (const url of ['https://github.com.evil/user/repo/raw/main/Two.js',
+    '/user/repo/raw/dev/Two.js', '/user/other/raw/main/Two.js', '/user/repo/raw/main/Other.js', raw + 'Other.js']) {
+    h.rawLink.href = url;
+    await tick();
+    assert.ok(!h.button.isConnected);
+  }
+});
+
+test('navigation while downloading cancels staging', async t => {
+  const { tab, store } = fixture(t);
+  const h = tab(raw + 'Mod.js');
+  h.button.click();
+  h.w.history.pushState({}, '', '/user/repo/blob/main/Other.js');
+  await tick();
+  assert.equal(store.writes, 0);
+});
+
+async function newMod(t, initial = '') {
+  const f = fixture(t);
+  await f.stage();
+  const h = f.tab(roll, 'old', initial);
+  const d = h.w.document;
+  const field = d.createElement('input');
+  field.defaultValue = 'untitled.js';
+  h.pane.prepend(field);
+  h.pane.removeAttribute('data-scriptname');
+  h.pane.classList.remove('script');
+  h.pane.id = 'draft';
+  const tab = d.createElement('a');
+  tab.href = '#draft';
+  tab.textContent = 'New Mod Script';
+  d.body.prepend(tab);
+  await tick();
+  return Object.assign(h, { field, store: f.store });
+}
+
+test('#4 blank New Mod Script receives verified source and filename', async t => {
+  for (const initial of ['', '  \n']) {
+    const h = await newMod(t, initial);
+    assert.ok(h.button.isConnected);
+    let atInput;
+    h.field.oninput = () => { atInput = h.editor.getValue(); };
+    await h.click();
+    assert.match(h.prompts[0], /untitled.js.*Set Name to: Mod.js/s);
+    assert.equal(h.field.value, 'Mod.js');
+    assert.equal(atInput, h.store.source);
+    assert.equal(h.pane.hasAttribute('data-scriptname'), false);
+  }
+});
+
+test('#4 no rename after cancellation, changed field, mismatch or failed Ace write', async t => {
+  for (const scenario of ['cancel', 'change', 'mismatch', 'failure']) {
+    const h = await newMod(t, scenario === 'mismatch' ? 'work in progress' : '');
+    if (scenario === 'cancel') h.approve = () => false;
+    if (scenario === 'change') h.approve = () => { h.field.value = 'other.js'; return true; };
+    if (scenario === 'failure') h.write = () => { throw Error(); };
+    await h.click();
+    assert.equal(h.field.value, scenario === 'change' ? 'other.js' : 'untitled.js');
+    assert.equal(h.editor.getValue(), scenario === 'mismatch' ? 'work in progress' : '');
+    if (scenario !== 'failure') assert.deepEqual(h.writes, []);
+  }
+});
+
+test('Roll20 source summary expands on demand and clears stale details', async t => {
+  const { tab, stage, store } = fixture(t);
+  const h = tab();
+  const box = h.button.parentElement;
+  const toggle = box.querySelector('[aria-controls]');
+  const extra = box.querySelector('#dgmod-source-details');
+  assert.ok(toggle.hidden);
+  await stage();
+  assert.ok(!toggle.hidden && extra.hidden);
+  assert.match(toggle.previousElementSibling.textContent, /Mod.js · .* bytes$/);
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.ok(!extra.hidden);
+  for (const value of [store.record.sourceUrl, store.record.transferId, new Date(now).toISOString()]) {
+    assert.ok(extra.textContent.includes(value));
+  }
+  toggle.click();
+  assert.ok(extra.hidden);
+  assert.equal(h.writes.length, 0);
+  await h.click();
+  assert.ok(extra.hidden);
+  toggle.click();
+  store.readError = true;
+  await h.click();
+  assert.ok(toggle.hidden && extra.hidden);
+  assert.equal(extra.textContent, '');
 });
