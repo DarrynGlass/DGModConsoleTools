@@ -46,6 +46,7 @@ test('installs one toolbar with three controls', () => {
   assert.equal(h.buttons().length, 3);
   h.window.document.body.appendChild(h.window.document.createElement('div'));
   assert.equal(h.buttons().length, 3);
+  h.window.dispatchEvent(new h.window.Event('pagehide'));
   h.dom.window.close();
 });
 
@@ -54,6 +55,7 @@ test('Copy All copies the exact complete output', async () => {
   await h.click(0);
   assert.equal(h.copied, 'line 1\\n  line 2\u2603');
   assert.equal(h.value, 'line 1\\n  line 2\u2603');
+  h.window.dispatchEvent(new h.window.Event('pagehide'));
   h.dom.window.close();
 });
 
@@ -62,6 +64,7 @@ test('Clear empties the console without using clipboard', async () => {
   await h.click(1);
   assert.equal(h.value, '');
   assert.equal(h.copied, null);
+  h.window.dispatchEvent(new h.window.Event('pagehide'));
   h.dom.window.close();
 });
 
@@ -70,6 +73,7 @@ test('Copy & Clear clears only after clipboard success', async () => {
   await h.click(2);
   assert.equal(h.copied, 'safe to clear');
   assert.equal(h.value, '');
+  h.window.dispatchEvent(new h.window.Event('pagehide'));
   h.dom.window.close();
 });
 
@@ -77,6 +81,7 @@ test('clipboard rejection preserves all console output', async () => {
   const h = harness({ initial: 'must remain', clipboardReject: true });
   await h.click(2);
   assert.equal(h.value, 'must remain');
+  h.window.dispatchEvent(new h.window.Event('pagehide'));
   h.dom.window.close();
 });
 
@@ -85,6 +90,7 @@ test('empty output is not copied or cleared', async () => {
   await h.click(2);
   assert.equal(h.value, '');
   assert.equal(h.copied, null);
+  h.window.dispatchEvent(new h.window.Event('pagehide'));
   h.dom.window.close();
 });
 
@@ -105,6 +111,7 @@ test('output changed during async copy is preserved', async () => {
   w.document.querySelectorAll('#dgmodconsoletools-toolbar button')[2].click();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(value, 'new log arrived');
+  w.dispatchEvent(new w.Event('pagehide'));
   dom.window.close();
 });
 
@@ -114,6 +121,7 @@ test('large output requires confirmation and preserves content when declined', a
   assert.equal(h.confirmCalls, 1);
   assert.equal(h.copied, null);
   assert.equal(h.value.length, 5 * 1024 * 1024);
+  h.window.dispatchEvent(new h.window.Event('pagehide'));
   h.dom.window.close();
 });
 
@@ -122,12 +130,14 @@ test('large output can be copied when explicitly confirmed', async () => {
   await h.click(0);
   assert.equal(h.confirmCalls, 1);
   assert.equal(h.copied.length, 5 * 1024 * 1024);
+  h.window.dispatchEvent(new h.window.Event('pagehide'));
   h.dom.window.close();
 });
 
 test('observer is scoped to console parent and disconnected on pagehide', () => {
   const h = harness();
   assert.ok(h.window.document.getElementById('dgmodconsoletools-toolbar'));
+  h.window.dispatchEvent(new h.window.Event('pagehide'));
   h.window.dispatchEvent(new h.window.Event('pagehide'));
   h.dom.window.close();
 });
