@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DGModConsoleTools
 // @namespace    https://github.com/DarrynGlass
-// @version      0.1.1
+// @version      0.1.2
 // @description  Copy and clear the Roll20 Mod Script Output Console.
 // @author       Darryn Glass / OpenAI GPT-6.2
 // @match        https://app.roll20.net/campaigns/scripts/*
@@ -15,6 +15,7 @@
  *
  * Project Owner: Darryn Glass
  * AI Development: OpenAI GPT-6.2
+ * AI Tools: ChatGPT (GPT-6.2) and GitHub integration
  * Version: 0.1.2
  *
  * Features:
