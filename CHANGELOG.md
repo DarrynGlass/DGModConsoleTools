@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.0 Alpha — unreleased ([#3](https://github.com/DarrynGlass/DGModConsoleTools/issues/3))
+
+- Stage one UTF-8 JavaScript file from HTTPS raw.githubusercontent.com with **Send Code to Roll20**. Added Tampermonkey shared read, write and change-listener grants. URL queries and fragments are excluded from provenance.
+- Use **Paste Staged Code** in the selected Roll20 Mod to confirm full replacement. Nonblank editors require matching names. Save manually. No publishing or sandbox actions.
+- Recheck the source and editor after confirmation, reject expired data over 24 hours old, warn at 5 MiB and block incompatible Ace line endings or BOM. Verify readback and limit recovery to unchanged targets with known text.
+- Added real Ace document and simulated cross-tab tests. Live validation, exact-commit CI and independent review remain release requirements.
+
 ## v0.1.1 Alpha 1 — 2026-12-31
 
 Initial public preview of DGModConsoleTools.

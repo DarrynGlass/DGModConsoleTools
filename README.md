@@ -2,45 +2,35 @@
 
 A Tampermonkey userscript that adds practical controls to Roll20's Mod Script Output Console.
 
-## Current release
+## v0.2.0 Alpha (unreleased)
 
-**v0.1.2 Alpha** — console controls with additional regression safeguards.
+This branch adds manual GitHub Raw transfer to the v0.1.2 console tools. For local testing, install [the working-tree userscript](DGModConsoleTools.user.js) in Tampermonkey and refresh both pages. The [published v0.1.2 userscript](https://raw.githubusercontent.com/DarrynGlass/DGModConsoleTools/v0.1.2/DGModConsoleTools.user.js) has console controls only.
 
-### Features
+### Transfer a Mod
 
+1. Open the file itself at `https://raw.githubusercontent.com/owner/repo/ref/path/Mod.js`. Click **Send Code to Roll20**. This downloads the current file again, so a moving branch may differ from the open page. Prefer a commit URL for a fixed revision.
+2. Check the active filename, byte count, timestamp, sanitized URL and transfer ID. One shared record is retained across tabs, including after insertion. The last completed write wins. After 24 hours you must stage again. Expiry blocks use but does not erase the stored code.
+3. Open `https://app.roll20.net/campaigns/scripts/*`, select the intended Mod and click **Paste Staged Code**. Review the names and source details. For nonblank editors the names must match after trimming, removing one final `.js` case-insensitively, trimming again and ignoring case. A whitespace-only editor permits a different name with explicit confirmation.
+4. Confirm **full replacement**, then inspect the result. Save separately if desired. Only transfer code you trust. The userscript never runs staged code, saves, publishes, toggles scripts or restarts the sandbox.
+
+At 5 MiB or more, both actions require an extra confirmation. Large files can slow down the browser or exceed extension storage. Files are never truncated.
+
+### Permissions and limitations
+
+- Tampermonkey grants `GM_setValue` and `GM_getValue` store and recheck the source. `GM_addValueChangeListener` refreshes other tabs where available. The script uses `unsafeWindow` for Roll20's existing Ace instances. No GitHub API access or server setup is needed.
+- Only direct HTTPS Raw JavaScript files are supported. Redirects are blocked. Query credentials are used only for the explicit request and omitted from stored and displayed URLs along with fragments. GitHub sign-in may not grant private Raw access. If access fails, open a valid authorized Raw link and retry.
+- Use nonempty UTF-8 without a BOM. Mixed line endings and bare CR are blocked. LF, CRLF, whitespace and trailing newlines must survive an isolated round trip through Roll20's Ace Document in the selected newline mode.
+- Missing, ambiguous, read-only or changed editors block transfer. The script rechecks storage, selection, Ace bindings and contents after confirmation. If a write or readback fails, it attempts recovery only on the same target with the exact proposed text still present. Recovery is not guaranteed. Inspect the editor manually before saving.
+
+### Console controls
 - **Copy All** — copies the complete Ace editor output to the clipboard.
 - **Clear** — clears the Mod Script Output Console without restarting the sandbox.
 - **Copy & Clear** — copies the current output and clears it only after clipboard writing succeeds. If the console changes while copying, it is not cleared.
 
-The userscript adds its toolbar above Roll20's Mod Script Output Console. It does not modify Mod source code, save scripts, publish scripts, or restart the sandbox.
-
-## Installation
-
-1. Install the Tampermonkey browser extension.
-2. Open the [DGModConsoleTools userscript](https://raw.githubusercontent.com/DarrynGlass/DGModConsoleTools/v0.1.2/DGModConsoleTools.user.js).
-3. Review the script in Tampermonkey and confirm installation.
-4. Open Roll20's Mod Script Sandbox page and refresh it.
-5. Find the **Copy All**, **Clear**, and **Copy & Clear** buttons above the Mod Script Output Console.
-
-## Compatibility
-
-- Intended for Roll20's Mod Script Sandbox page at `https://app.roll20.net/campaigns/scripts/*`.
-- Uses Roll20's Ace Editor instance for the output console.
-- Requires a browser environment where the Clipboard API is available and permitted.
-
-Roll20 may change its page structure or editor implementation. Compatibility should be rechecked after significant Roll20 interface changes.
-
-## Safety and scope
-
-This is a debugging convenience, not a deployment tool. It does not automatically save or publish Mod Scripts, restart the sandbox, or transmit console contents to an external service. Clipboard operations are initiated only when the user clicks a copy button.
-
-## Development
-
-The v0.1.1 implementation is preserved as the stable baseline. Version 0.1.2 adds regression safeguards and development tooling while retaining the original console controls. GitHub-to-Roll20 source transfer remains separate future work.
-
-See [CHANGELOG.md](CHANGELOG.md) for release history.
-
+These controls remain above the output console and require clipboard permission for copying. Copying 5 MiB or more requires confirmation.
 
 ## Development checks
 
-Run `npm install`, `npm run check`, and `npm test` with Node.js 22 or newer. GitHub Actions runs syntax validation and the regression suite on pushes and pull requests. Large console output (5 MiB or more) requires explicit confirmation before copying; content is never truncated. The console observer is scoped to the console panel's immediate parent and is disconnected on page hide.
+Use Node.js 22.12+ and run `npm ci`, `npm audit --audit-level=high`, `npm run check` and `npm test`. Tests use simulated tabs and storage with real ace-builds Documents and EditSessions. The installed Roll20 Ace build may differ.
+
+Before release, complete [issue #3](https://github.com/DarrynGlass/DGModConsoleTools/issues/3) live checks in a disposable Mod. Check blank, matching and mismatched names, cancellation, tab switching, console isolation, exact formatting, large-file responsiveness and absence of automatic save or restart. Test private Raw access only with an authorized URL. Require CI and independent Grok review on the exact implementation commit.
