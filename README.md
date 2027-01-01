@@ -17,7 +17,7 @@ The userscript adds its toolbar above Roll20's Mod Script Output Console. It doe
 ## Installation
 
 1. Install the Tampermonkey browser extension.
-2. Open the [DGModConsoleTools userscript](https://raw.githubusercontent.com/DarrynGlass/DGModConsoleTools/release/v0.1.1-alpha.1/DGModConsoleTools.user.js).
+2. Open the [DGModConsoleTools userscript](https://raw.githubusercontent.com/DarrynGlass/DGModConsoleTools/fix/alpha-review-remediation/DGModConsoleTools.user.js).
 3. Review the script in Tampermonkey and confirm installation.
 4. Open Roll20's Mod Script Sandbox page and refresh it.
 5. Find the **Copy All**, **Clear**, and **Copy & Clear** buttons above the Mod Script Output Console.
