@@ -8,9 +8,12 @@
     "check": "node --check DGModConsoleTools.user.js"
   },
   "devDependencies": {
-    "jsdom": "^26.1.0"
+    "jsdom": "27.0.1"
+  },
+  "overrides": {
+    "parse5": "8.1.1"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12.0"
   }
 }
