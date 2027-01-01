@@ -4,7 +4,7 @@ A Tampermonkey userscript that adds practical controls to Roll20's Mod Script Ou
 
 ## Current release
 
-**v0.1.1 Alpha 1** — initial public preview.
+**v0.1.2 Alpha** — console controls with additional regression safeguards.
 
 ### Features
 
@@ -17,7 +17,7 @@ The userscript adds its toolbar above Roll20's Mod Script Output Console. It doe
 ## Installation
 
 1. Install the Tampermonkey browser extension.
-2. Open the [DGModConsoleTools userscript](https://raw.githubusercontent.com/DarrynGlass/DGModConsoleTools/release/v0.1.1-alpha.1/DGModConsoleTools.user.js).
+2. Open the [DGModConsoleTools userscript](https://raw.githubusercontent.com/DarrynGlass/DGModConsoleTools/v0.1.2/DGModConsoleTools.user.js).
 3. Review the script in Tampermonkey and confirm installation.
 4. Open Roll20's Mod Script Sandbox page and refresh it.
 5. Find the **Copy All**, **Clear**, and **Copy & Clear** buttons above the Mod Script Output Console.
@@ -36,6 +36,11 @@ This is a debugging convenience, not a deployment tool. It does not automaticall
 
 ## Development
 
-The v0.1.1 console functionality is maintained separately from planned GitHub-to-Roll20 source transfer work. Experimental transfer functionality is not part of this alpha.
+The v0.1.1 implementation is preserved as the stable baseline. Version 0.1.2 adds regression safeguards and development tooling while retaining the original console controls. GitHub-to-Roll20 source transfer remains separate future work.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
+
+
+## Development checks
+
+Run `npm install`, `npm run check`, and `npm test` with Node.js 22 or newer. GitHub Actions runs syntax validation and the regression suite on pushes and pull requests. Large console output (5 MiB or more) requires explicit confirmation before copying; content is never truncated. The console observer is scoped to the console panel's immediate parent and is disconnected on page hide.

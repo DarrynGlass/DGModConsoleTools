@@ -1,0 +1,19 @@
+{
+  "name": "dgmodconsoletools",
+  "version": "0.1.2",
+  "private": true,
+  "description": "Tests for the DGModConsoleTools Tampermonkey userscript",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check DGModConsoleTools.user.js"
+  },
+  "devDependencies": {
+    "jsdom": "27.0.1"
+  },
+  "overrides": {
+    "parse5": "8.1.1"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

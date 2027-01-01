@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DGModConsoleTools
 // @namespace    https://github.com/DarrynGlass
-// @version      0.1.1
+// @version      0.1.2
 // @description  Copy and clear the Roll20 Mod Script Output Console.
 // @author       Darryn Glass / OpenAI GPT-6.2
 // @match        https://app.roll20.net/campaigns/scripts/*
@@ -15,7 +15,8 @@
  *
  * Project Owner: Darryn Glass
  * AI Development: OpenAI GPT-6.2
- * Version: 0.1.1
+ * AI Tools: ChatGPT (GPT-6.2) and GitHub integration
+ * Version: 0.1.2
  *
  * Features:
  *   - Copy All
@@ -26,16 +27,16 @@
  * Does not restart the Roll20 Mod sandbox.
  *
  * Changelog:
- *   0.1.1 - Move toolbar outside console panel.
- *           Remove unused clipboard permission.
- *           Improve initialization diagnostics.
+ *   0.1.2 - Narrow MutationObserver to console panel parent.
+ *           Disconnect observer on pagehide.
+ *           Confirm before copying outputs >= 5 MiB.
  *   0.1.0 - Initial implementation.
  */
 
 (function () {
     'use strict';
 
-    const VERSION = '0.1.1';
+    const VERSION = '0.1.2';
     const PREFIX = '[DGModConsoleTools]';
     const TOOLBAR_ID = 'dgmodconsoletools-toolbar';
     const STATUS_ID = 'dgmodconsoletools-status';
@@ -43,6 +44,9 @@
     const PANEL_ID = 'consolepanel';
 
     let feedbackTimer;
+    let consoleObserver;
+    let observedConsoleParent;
+    const LARGE_OUTPUT_BYTES = 5 * 1024 * 1024;
 
     /**
      * Retrieve the existing Roll20 console editor.
@@ -84,6 +88,13 @@
     async function copyOutput(text) {
         if (!text.length) {
             showFeedback('Console is empty.');
+            return false;
+        }
+
+        const byteLength = new TextEncoder().encode(text).byteLength;
+        if (byteLength >= LARGE_OUTPUT_BYTES &&
+            !window.confirm(`This console output is ${(byteLength / 1048576).toFixed(1)} MiB. Copying may take time or exceed clipboard limits. Continue?`)) {
+            showFeedback('Copy cancelled. Console unchanged.');
             return false;
         }
 
@@ -284,19 +295,46 @@
     }
 
     /**
-     * Restore the toolbar if Roll20 rebuilds the console.
+     * Watch only the console panel's immediate parent. Roll20 rebuilds
+     * the console panel as a direct child; unrelated page mutations do
+     * not trigger toolbar work. Stop observing when the page is hidden.
      */
-    const observer = new MutationObserver(() => {
-        installToolbar();
-    });
+    function observeConsoleLifecycle() {
+        const panel = document.getElementById(PANEL_ID);
+        if (!panel || !panel.parentElement) return;
 
-    observer.observe(document.body, {
-        childList: true,
-        subtree: true
-    });
+        const parent = panel.parentElement;
+        if (consoleObserver && observedConsoleParent === parent) return;
+
+        if (consoleObserver) consoleObserver.disconnect();
+
+        observedConsoleParent = parent;
+        consoleObserver = new MutationObserver(records => {
+            const relevant = records.some(record =>
+                [...record.addedNodes, ...record.removedNodes].some(node =>
+                    node === panel ||
+                    (node.nodeType === 1 && node.id === PANEL_ID)
+                )
+            );
+            if (relevant) {
+                installToolbar();
+                observeConsoleLifecycle();
+            }
+        });
+
+        consoleObserver.observe(parent, { childList: true });
+    }
+
+    window.addEventListener('pagehide', () => {
+        if (consoleObserver) consoleObserver.disconnect();
+        consoleObserver = null;
+        observedConsoleParent = null;
+        clearTimeout(feedbackTimer);
+    }, { once: true });
 
     console.log(`${PREFIX} Version ${VERSION} initializing.`);
 
     installToolbar();
+    observeConsoleLifecycle();
 
 })();
